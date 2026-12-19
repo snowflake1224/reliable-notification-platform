@@ -1,8 +1,0 @@
-node_modules
-**/dist
-**/*.tsbuildinfo
-.git
-load-tests/results
-*.md
-.env
-coverage

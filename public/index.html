@@ -1,0 +1,61 @@
+﻿<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Notifications</title>
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body>
+    <main>
+      <h1>Notifications</h1>
+      <p class="muted">
+        Submit a notification. The worker sends it to
+        <a href="http://localhost:8025" target="_blank" rel="noreferrer">Mailpit</a>.
+      </p>
+
+      <form id="form">
+        <label>
+          Idempotency key
+          <input id="key" name="key" required />
+        </label>
+        <label>
+          Recipient
+          <input id="recipient" name="recipient" type="email" required value="buyer@example.test" />
+        </label>
+        <label>
+          Subject
+          <input id="subject" name="subject" required value="Hello" />
+        </label>
+        <label>
+          Body
+          <textarea id="body" name="body" rows="4" required>Your notification body.</textarea>
+        </label>
+        <button type="submit">Send</button>
+      </form>
+
+      <p id="message" class="muted"></p>
+
+      <div class="list-header">
+        <h2>Recent</h2>
+        <button type="button" id="refresh">Refresh</button>
+      </div>
+      <table>
+        <thead>
+          <tr>
+            <th>Status</th>
+            <th>Recipient</th>
+            <th>Subject</th>
+            <th>Attempts</th>
+            <th>Created</th>
+          </tr>
+        </thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </main>
+    <script src="/app.js"></script>
+  </body>
+</html>
+
+<!-- Short description: Simple page to submit notifications and view statuses. -->
+

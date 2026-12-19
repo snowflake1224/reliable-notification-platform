@@ -1,70 +1,96 @@
-# Reliable Notification Platform
+# Notification Platform (simple v1)
 
-An email notification platform built around one guarantee: **a retry must never send a second email.**
+Small, interview-friendly notification system:
 
-`POST /v1/notifications` returns `202 Accepted` once the notification, transactional outbox row, and idempotency record commit together in PostgreSQL. Stateless dispatchers move outbox rows into Redis Streams, and workers acquire distributed locks before calling an idempotent email provider (captured safely by Mailpit).
+**Frontend → Express API → PostgreSQL → Worker → Mailpit**
 
-![Reliable Notification Platform Architecture](docs/diagrams/architecture.svg)
+## What it does
 
-## Key Guarantees
+1. You submit a notification (API or web form).
+2. API stores it as `PENDING` and returns **202**.
+3. Worker claims it with `FOR UPDATE SKIP LOCKED`.
+4. Worker sends email to Mailpit.
+5. Status becomes `SENT`, or retries up to 3 times (5s apart), then `FAILED`.
 
-- **Transactional Outbox (`FOR UPDATE SKIP LOCKED`):** `notifications`, `outbox_events`, `audit_events`, and `idempotency_records` commit atomically so accepted work cannot be lost between DB commit and queue push.
-- **3-Layer Idempotency:** API `Idempotency-Key` SHA-256 request digest checking (`409` on payload mismatch, `202` replay on match), Redis `SET NX PX` + Lua token locks in workers, and provider-level `notificationId` idempotency keys.
-- **Backoff, PEL Reclaim & DLQ:** Failed transient deliveries enter `retrying` with full-jitter exponential backoff (`500 ms` base, `30 s` cap) and are re-enqueued by `apps/scheduler`; crashed worker jobs are reclaimed via Redis `XCLAIM`; permanent or exhausted failures route to `nplat:jobs:dlq`.
-- **Observability & Admin Console:** Prometheus counters/histograms on `/metrics`, Grafana dashboard (`:3011`), live outbox/attempt inspector console, and Mailpit inbox (`:8090/mailpit/`).
+## Requirements
 
-## Quick Start
+- Node.js 20+
+- Docker Desktop (for PostgreSQL + Mailpit)
 
-Requires Docker with Compose v2.
+## Setup
 
-```bash
-docker compose up --build -d
-docker compose ps
+```powershell
+docker compose up -d
+npm install
 ```
 
-Send a request, then repeat it with the same `Idempotency-Key` (`"replay": true`, still 1 email in Mailpit):
+If Postgres login fails after an older compose setup:
 
-```bash
-curl http://localhost:8090/v1/notifications \
-  -H "x-api-key: nplat_live_dev_demo_key_do_not_use_in_prod" \
-  -H "idempotency-key: demo-1" \
-  -H "content-type: application/json" \
-  -d '{"userId":"user-1","type":"order.shipped","payload":{"name":"Ada","orderId":"42"}}'
+```powershell
+docker compose down -v
+docker compose up -d
 ```
 
-Add `"_test":{"failureMode":"transient"}` or `"_test":{"failureMode":"permanent"}` to `payload` (with `ALLOW_TEST_FAILURES=true` in local Compose) to observe retries and dead-letter handling.
+## Run
 
-| Interface | URL |
-| --- | --- |
-| Console (outbox, attempts, retries, inbox) | http://localhost:8090/console/ |
-| Test inbox | http://localhost:8090/console/inbox/ |
-| Mailpit | http://localhost:8090/mailpit/ |
-| API docs (OpenAPI) | http://localhost:8090/docs/ |
-| Grafana (`nplat-overview`) | http://localhost:3011/d/nplat-overview |
-| Prometheus | http://localhost:9093 |
+Terminal 1 — API + frontend:
 
-![Test inbox](docs/assets/inbox.png)
-
-## Verified Metrics & Tests
-
-- **Automated Tests (`24` passing in CI):** `9` unit tests (`vitest`) + `15` Testcontainers integration tests covering outbox, idempotency conflicts, retries, DLQ, and stale stream reclaim.
-- **Historical Load Observation (`2026-08-18`):** `node load-tests/run-bench.mjs` at `25 RPS` for `20 s` returned `500/500` HTTP `202` with `~1.83 s` E2E p95 on a laptop Compose stack *(note: run predates removal of legacy SMS/push channels)*.
-
-```bash
-npm ci
-npm run typecheck
-npm run build
-npx vitest run tests/unit
-npx vitest run tests/integration   # requires Docker
+```powershell
+npm run dev:api
 ```
 
-## Documentation
+Terminal 2 — worker:
 
-| Document | Contents |
-| --- | --- |
-| [docs/architecture.md](docs/architecture.md) | High-level design, service boundaries, tradeoffs, and diagrams |
-| [docs/low-level-design.md](docs/low-level-design.md) | Module map, `SKIP LOCKED` SQL, lock lifecycle, failure recovery matrix |
-| [docs/algorithms-and-data-structures.md](docs/algorithms-and-data-structures.md) | Full-jitter backoff math, Lua locks, state machine invariants |
-| [docs/data-model.md](docs/data-model.md) | PostgreSQL schema, partial unique indexes, legacy column notes |
-| [docs/benchmarks-and-testing.md](docs/benchmarks-and-testing.md) | Unit/Testcontainers suites & `run-bench.mjs` benchmark context |
-| [docs/engineering-faq.md](docs/engineering-faq.md) | System design tradeoffs, guarantees, and 10x scaling answers |
+```powershell
+npm run dev:worker
+```
+
+Open:
+
+- App: http://localhost:3000
+- Mailpit inbox: http://localhost:8025
+
+## API examples
+
+```powershell
+curl http://localhost:3000/notifications `
+  -H "content-type: application/json" `
+  -H "idempotency-key: demo-1" `
+  -d "{\"recipient\":\"buyer@example.test\",\"subject\":\"Hi\",\"body\":\"Hello\"}"
+```
+
+Same key + same body → `replay: true`  
+Same key + different body → `409`
+
+## Tests
+
+Needs Postgres running (`docker compose up -d`):
+
+```powershell
+npm test
+```
+
+## Project layout
+
+```text
+src/server.js
+src/db.js
+src/routes/notifications.js
+src/services/notificationService.js
+src/worker.js
+src/email.js
+database/schema.sql
+public/
+tests/
+docker-compose.yml
+```
+
+Interview notes: `project-description/`
+
+## Design notes
+
+- API never sends email; worker does.
+- Idempotency uses unique `idempotency_key` + field compare.
+- Claiming uses `SELECT ... FOR UPDATE SKIP LOCKED`.
+- Retries: max 3 attempts, fixed 5s delay.
+- Not exactly-once: if the worker crashes after SMTP success but before `SENT`, a later run could send again. v1 does not implement crash recovery leases.

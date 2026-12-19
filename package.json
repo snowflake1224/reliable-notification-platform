@@ -1,41 +1,19 @@
 {
   "name": "reliable-notification-platform",
+  "version": "1.0.0",
   "private": true,
   "type": "module",
-  "version": "1.0.0",
-  "description": "Email notifications that are stored before they are sent, retried safely, and dead-lettered when they keep failing.",
-  "workspaces": [
-    "apps/*",
-    "packages/*"
-  ],
   "scripts": {
-    "build": "npm run build -w @nplat/shared && npm run build -w @nplat/api && npm run build -w @nplat/worker && npm run build -w @nplat/scheduler && npm run build -w @nplat/provider-simulator",
-    "migrate": "npm run migrate -w @nplat/shared",
-    "seed": "npm run seed -w @nplat/shared",
-    "test": "vitest run",
-    "test:watch": "vitest",
-    "dev:api": "npm run dev -w @nplat/api",
-    "dev:worker": "npm run dev -w @nplat/worker",
-    "dev:scheduler": "npm run dev -w @nplat/scheduler",
-    "dev:provider": "npm run dev -w @nplat/provider-simulator",
-    "dev:web": "npm run dev -w @nplat/web",
-    "typecheck": "tsc -b"
-  },
-  "devDependencies": {
-    "@testcontainers/postgresql": "^10.18.0",
-    "@testcontainers/redis": "^10.18.0",
-    "@types/supertest": "^6.0.3",
-    "supertest": "^7.1.0",
-    "testcontainers": "^10.18.0",
-    "tsx": "^4.19.3",
-    "typescript": "^5.8.2",
-    "vitest": "^3.0.9"
+    "dev:api": "node --watch src/server.js",
+    "dev:worker": "node --watch src/worker.js",
+    "test": "node --test tests/api.test.js && node --test tests/worker.test.js"
   },
   "engines": {
     "node": ">=20"
   },
-  "overrides": {
-    "proxy-addr": "2.0.8",
-    "qs": "6.17.1"
+  "dependencies": {
+    "express": "^5.3.0",
+    "nodemailer": "^7.0.13",
+    "pg": "^8.23.1"
   }
 }
