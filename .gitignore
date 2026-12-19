@@ -10,6 +10,7 @@ coverage
 .vscode
 # Raw bench dumps
 load-tests/results
+load-tests/bench-output.txt
 .tmp
 
 project-description/

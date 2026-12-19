@@ -1,19 +1,40 @@
 {
   "name": "reliable-notification-platform",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "private": true,
   "type": "module",
-  "scripts": {
-    "dev:api": "node --watch src/server.js",
-    "dev:worker": "node --watch src/worker.js",
-    "test": "node --test tests/api.test.js && node --test tests/worker.test.js"
-  },
   "engines": {
-    "node": ">=20"
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "start:api": "node dist/api/main.js",
+    "start:relay": "node dist/relay/main.js",
+    "start:worker": "node dist/worker/main.js",
+    "dev:api": "tsx watch src/api/main.ts",
+    "dev:relay": "tsx watch src/relay/main.ts",
+    "dev:worker": "tsx watch src/worker/main.ts",
+    "test": "vitest run",
+    "test:unit": "vitest run tests/unit",
+    "test:integration": "vitest run tests/integration"
   },
   "dependencies": {
-    "express": "^5.3.0",
-    "nodemailer": "^7.0.13",
-    "pg": "^8.23.1"
+    "@confluentinc/kafka-javascript": "^1.4.1",
+    "express": "^5.1.0",
+    "nodemailer": "^7.0.5",
+    "pg": "^8.16.3"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.3",
+    "@types/node": "^22.15.0",
+    "@types/nodemailer": "^6.4.17",
+    "@types/pg": "^8.15.4",
+    "tsx": "^4.20.3",
+    "typescript": "^5.8.3",
+    "vitest": "^3.2.4"
+  },
+  "allowScripts": {
+    "@confluentinc/kafka-javascript@1.11.1": true,
+    "esbuild@0.28.2": true
   }
 }

@@ -4,64 +4,50 @@ const rows = document.getElementById("rows");
 
 keyInput.value = "demo-" + Date.now();
 
+function cell(text) {
+  const td = document.createElement("td");
+  td.textContent = text ?? "";
+  return td;
+}
+
 async function refresh() {
   const res = await fetch("/notifications");
   const data = await res.json();
-  rows.innerHTML = "";
-
-  for (const n of data.notifications || []) {
-    const tr = document.createElement("tr");
-    tr.innerHTML =
-      "<td>" + n.status + "</td>" +
-      "<td>" + n.recipient + "</td>" +
-      "<td>" + n.subject + "</td>" +
-      "<td>" + n.attempts + "</td>" +
-      "<td>" + new Date(n.created_at).toLocaleString() + "</td>";
-    rows.appendChild(tr);
-  }
+  rows.replaceChildren(
+    ...data.notifications.map((n) => {
+      const tr = document.createElement("tr");
+      tr.className = n.status;
+      tr.append(
+        cell(n.status),
+        cell(n.recipient),
+        cell(n.subject),
+        cell(String(n.attempts)),
+        cell(n.lastError),
+        cell(new Date(n.createdAt).toLocaleString())
+      );
+      return tr;
+    })
+  );
 }
 
 document.getElementById("form").addEventListener("submit", async (event) => {
   event.preventDefault();
-  message.textContent = "Sending…";
-
   const res = await fetch("/notifications", {
     method: "POST",
-    headers: {
-      "content-type": "application/json",
-      "idempotency-key": keyInput.value,
-    },
+    headers: { "content-type": "application/json", "idempotency-key": keyInput.value },
     body: JSON.stringify({
       recipient: document.getElementById("recipient").value,
       subject: document.getElementById("subject").value,
-      body: document.getElementById("body").value,
-    }),
+      body: document.getElementById("body").value
+    })
   });
-
   const data = await res.json();
-  if (!res.ok) {
-    message.textContent = "HTTP " + res.status + "\n" + JSON.stringify(data, null, 2);
-    return;
-  }
-
-  message.textContent =
-    "HTTP " + res.status +
-    (data.replay ? " (replay)" : " (new)") +
-    "\nid: " + data.notification.id +
-    "\nstatus: " + data.notification.status;
-
+  message.textContent = res.ok
+    ? `HTTP ${res.status}${data.replay ? " (replay of an earlier request)" : ""}\nid: ${data.notification.id}`
+    : `HTTP ${res.status}: ${data.error}`;
   await refresh();
 });
 
-document.getElementById("refresh").addEventListener("click", () => {
-  refresh().catch((err) => {
-    message.textContent = String(err);
-  });
-});
-
-refresh().catch((err) => {
-  message.textContent = String(err);
-});
-
-/* Short description: Browser JS for the submit form and notifications table. */
-
+document.getElementById("refresh").addEventListener("click", () => refresh());
+refresh();
+setInterval(refresh, 2000);
