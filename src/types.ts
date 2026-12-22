@@ -1,5 +1,23 @@
 export type Status = "pending" | "sending" | "sent" | "failed";
 
+export const STATUSES: readonly Status[] = ["pending", "sending", "sent", "failed"];
+
+/** Row counts for the dashboard. `retrying` rows are also counted in `pending`. */
+export interface Stats {
+  total: number;
+  pending: number;
+  retrying: number;
+  sending: number;
+  sent: number;
+  failed: number;
+}
+
+export interface ListFilter {
+  status?: Status;
+  recipient?: string;
+  limit?: number;
+}
+
 export interface NewNotification {
   recipient: string;
   subject: string;

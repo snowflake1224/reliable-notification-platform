@@ -1,5 +1,5 @@
 import type pg from "pg";
-import { HttpError, type NewNotification, type Notification } from "../types.js";
+import { HttpError, type ListFilter, type NewNotification, type Notification, type Stats } from "../types.js";
 
 export interface CreateResult {
   notification: Notification;
@@ -59,9 +59,47 @@ export class NotificationRepository {
     return rows[0] ? toNotification(rows[0]) : null;
   }
 
-  async list(limit = 50): Promise<Notification[]> {
-    const { rows } = await this.pool.query("SELECT * FROM notifications ORDER BY created_at DESC LIMIT $1", [limit]);
+  /** Newest first. `recipient` is an exact, case-insensitive match; both filters are optional. */
+  async list(filter: ListFilter = {}): Promise<Notification[]> {
+    const { rows } = await this.pool.query(
+      `SELECT * FROM notifications
+       WHERE ($1::text IS NULL OR status = $1)
+         AND ($2::text IS NULL OR lower(recipient) = lower($2))
+       ORDER BY created_at DESC
+       LIMIT $3`,
+      [filter.status ?? null, filter.recipient ?? null, filter.limit ?? 50]
+    );
     return rows.map(toNotification);
+  }
+
+  async stats(): Promise<Stats> {
+    const { rows } = await this.pool.query(
+      `SELECT count(*)::int AS total,
+              count(*) FILTER (WHERE status = 'pending')::int AS pending,
+              count(*) FILTER (WHERE status = 'pending' AND attempts > 0)::int AS retrying,
+              count(*) FILTER (WHERE status = 'sending')::int AS sending,
+              count(*) FILTER (WHERE status = 'sent')::int AS sent,
+              count(*) FILTER (WHERE status = 'failed')::int AS failed
+       FROM notifications`
+    );
+    return rows[0];
+  }
+
+  /**
+   * Puts a `failed` notification back in line with a fresh attempt budget. The relay publishes it again.
+   * The `status = 'failed'` guard means a row that is still being processed, or was already sent,
+   * cannot be requeued (two clicks on Retry requeue it once).
+   */
+  async requeueFailed(id: string): Promise<Notification | null> {
+    const { rows } = await this.pool.query(
+      `UPDATE notifications
+       SET status = 'pending', attempts = 0, published_at = NULL, lease_until = NULL,
+           next_attempt_at = now(), updated_at = now()
+       WHERE id = $1 AND status = 'failed'
+       RETURNING *`,
+      [id]
+    );
+    return rows[0] ? toNotification(rows[0]) : null;
   }
 
   /**

@@ -84,7 +84,7 @@ All times come from Postgres `now()`, so every process uses the same clock.
 docker compose up -d --build
 ```
 
-- UI and API: http://localhost:8090 (send a notification, watch its status change)
+- Dashboard and API: http://localhost:8090 (React app: send a notification, watch it move through the pipeline, retry failed ones)
 - Inbox (Mailpit): http://localhost:58025
 
 ```bash
@@ -93,12 +93,39 @@ curl -X POST http://localhost:8090/notifications \
   -d '{"recipient":"user@example.com","subject":"Order shipped","body":"On its way."}'
 ```
 
+### Dashboard (`web/`)
+
+React + TypeScript (Vite). It polls the API every 2 seconds and shows:
+
+- counts per status (also filter buttons), a recipient filter, and a table of the newest 50;
+- a detail panel per notification: timeline (accepted, published to Kafka, attempts, next attempt, sent), last error;
+- a send form that shows the `Idempotency-Key` behaviour: sending the same key again returns `200` with the original id, and the same key with different text returns `409`;
+- a **Retry** button on `failed` rows.
+
+The database stores four statuses (`pending`, `sending`, `sent`, `failed`). The UI also shows 
+`queued` (published to Kafka, waiting for a worker) and `retrying` (`pending` after a failed attempt), derived from `publishedAt` and `attempts`.
+
+To see a failure and a retry for real, stop the SMTP server, send, wait about a minute for the 5 attempts, then start it again and press Retry:
+
+```bash
+docker compose stop mailpit
+# send a notification in the dashboard; it goes pending -> retrying -> failed
+docker compose start mailpit   # then click Retry: the email is delivered
+```
+
+API additions for the dashboard: `GET /notifications?status=&recipient=&limit=`, `GET /stats`, and
+`POST /notifications/:id/retry` (a single conditional `UPDATE ... WHERE status = 'failed'`, so clicking
+Retry several times requeues the row once and the others get `409`).
+
+Frontend development: `cd web && npm install && npm run dev` (proxies to the stack on port 8090).
+
 ## Tests
 
 ```bash
 docker compose up -d postgres kafka mailpit   # integration tests use these (own test database)
 npm install
-npm test                                       # 5 unit + 20 integration tests
+npm test                                       # 5 unit + 23 integration tests
+cd web && npm install && npm test              # 9 dashboard tests (React Testing Library)
 ```
 
 The key tests:
@@ -177,4 +204,4 @@ Run it yourself: `docker compose up -d --build`, then `node load-tests/bench.mjs
 ## Stack
 
 TypeScript, Node.js, Express, PostgreSQL, Kafka (KRaft, `@confluentinc/kafka-javascript`), Nginx,
-Docker Compose, Mailpit (SMTP). Tests: Vitest. Load tests: k6.
+Docker Compose, Mailpit (SMTP). Dashboard: React, Vite. Tests: Vitest, React Testing Library. Load tests: k6.

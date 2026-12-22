@@ -1,7 +1,7 @@
 import express, { type NextFunction, type Request, type Response } from "express";
 import { fileURLToPath } from "node:url";
 import type { NotificationRepository } from "../notifications/repository.js";
-import { HttpError, type NewNotification } from "../types.js";
+import { HttpError, STATUSES, type ListFilter, type NewNotification, type Status } from "../types.js";
 
 const publicDir = fileURLToPath(new URL("../../public", import.meta.url));
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -13,6 +13,24 @@ function parseBody(body: unknown): NewNotification {
   if (typeof subject !== "string" || subject.length < 1 || subject.length > 200) throw new HttpError(400, "subject must be 1-200 characters");
   if (typeof text !== "string" || text.length < 1 || text.length > 10_000) throw new HttpError(400, "body must be 1-10000 characters");
   return { recipient, subject, body: text };
+}
+
+function parseFilter(query: Request["query"]): ListFilter {
+  const { status, recipient, limit } = query;
+  const filter: ListFilter = {};
+  if (status !== undefined) {
+    if (typeof status !== "string" || !STATUSES.includes(status as Status)) {
+      throw new HttpError(400, `status must be one of: ${STATUSES.join(", ")}`);
+    }
+    filter.status = status as Status;
+  }
+  if (typeof recipient === "string" && recipient.trim()) filter.recipient = recipient.trim();
+  if (limit !== undefined) {
+    const n = Number(limit);
+    if (!Number.isInteger(n) || n < 1 || n > 200) throw new HttpError(400, "limit must be an integer from 1 to 200");
+    filter.limit = n;
+  }
+  return filter;
 }
 
 export function createApp(repo: NotificationRepository): express.Express {
@@ -32,14 +50,29 @@ export function createApp(repo: NotificationRepository): express.Express {
     res.status(result.replay ? 200 : 202).json(result);
   });
 
-  app.get("/notifications", async (_req, res) => {
-    res.json({ notifications: await repo.list() });
+  app.get("/notifications", async (req, res) => {
+    res.json({ notifications: await repo.list(parseFilter(req.query)) });
+  });
+
+  app.get("/stats", async (_req, res) => {
+    res.json(await repo.stats());
   });
 
   app.get("/notifications/:id", async (req, res) => {
     const notification = UUID.test(req.params.id) ? await repo.get(req.params.id) : null;
     if (!notification) throw new HttpError(404, "notification not found");
     res.json({ notification });
+  });
+
+  /** Requeues a failed notification. Any other state is a 409, so repeated clicks are harmless. */
+  app.post("/notifications/:id/retry", async (req, res) => {
+    if (!UUID.test(req.params.id)) throw new HttpError(404, "notification not found");
+    const notification = await repo.requeueFailed(req.params.id);
+    if (!notification) {
+      if (!(await repo.get(req.params.id))) throw new HttpError(404, "notification not found");
+      throw new HttpError(409, "only failed notifications can be retried");
+    }
+    res.status(202).json({ notification });
   });
 
   app.use((error: unknown, _req: Request, res: Response, _next: NextFunction) => {
