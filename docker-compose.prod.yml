@@ -1,0 +1,38 @@
+# Public demo overlay: docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+# Nothing is published to the host. A reverse proxy on the external `portfolio-edge` network
+# reaches Nginx as nplat-edge:80. Requires Docker Compose v2.24+ for !reset.
+
+services:
+  postgres:
+    container_name: nplat-postgres
+    ports: !reset []
+    restart: unless-stopped
+
+  kafka:
+    ports: !reset []
+    restart: unless-stopped
+    environment:
+      # The image defaults to a 1 GB heap; a demo broker on a shared host needs far less.
+      KAFKA_HEAP_OPTS: "-Xms256m -Xmx512m"
+
+  mailpit:
+    ports: !reset []
+    restart: unless-stopped
+    environment:
+      MP_MAX_MESSAGES: 5000
+
+  nginx:
+    container_name: nplat-edge
+    ports: !reset []
+    restart: unless-stopped
+    volumes: !override
+      - ./nginx/nginx.prod.conf:/etc/nginx/nginx.conf:ro
+    networks:
+      default: {}
+      edge:
+        aliases: [nplat-edge]
+
+networks:
+  edge:
+    external: true
+    name: portfolio-edge
